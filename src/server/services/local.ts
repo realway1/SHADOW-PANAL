@@ -162,7 +162,25 @@ export const startLocalServer = async (id: string, serverData: any) => {
 
   let child: any;
 
+  // Install dependencies before every start so uploaded bots run first try:
+  // Node -> npm install (package.json), Python -> pip install (requirements.txt)
+  const runInstall = (cmd: string, args: string[], label: string) =>
+    new Promise<void>((resolve, reject) => {
+      logMessage(`Installing ${label}...`);
+      const proc = spawn(cmd, args, { cwd: serverPath, env: { ...process.env }, stdio: ["ignore", "pipe", "pipe"] });
+      proc.stdout?.on("data", (d: Buffer) => { const t = d.toString(); if (logStream.writable) logStream.write(t); emitLog(t); });
+      proc.stderr?.on("data", (d: Buffer) => { const t = d.toString(); if (logStream.writable) logStream.write(t); emitLog(t); });
+      proc.on("error", (err: Error) => reject(new Error(`${label} install failed to start: ${err.message}`)));
+      proc.on("close", (code: number | null) => {
+        if (code === 0) { logMessage(`${label} installed.`); resolve(); }
+        else reject(new Error(`${label} install exited with code ${code}`));
+      });
+    });
+
   if (type === "nodejs" || type === "node") {
+    if (await fs.pathExists(path.join(serverPath, "package.json"))) {
+      await runInstall("npm", ["install", "--omit=dev", "--no-audit", "--no-fund"], "Node packages (npm install)");
+    }
     let entry = "index.js";
     for (const testFile of ["index.js", "app.js", "server.js", "main.js", "bot.js"]) {
       if (await fs.pathExists(path.join(serverPath, testFile))) {
@@ -181,6 +199,19 @@ export const startLocalServer = async (id: string, serverData: any) => {
       stdio: ["pipe", "pipe", "pipe"]
     });
   } else if (type === "python" || type === "python3") {
+    if (await fs.pathExists(path.join(serverPath, "requirements.txt"))) {
+      // Per-server venv so packages never clash; fall back to system pip if venv is unavailable
+      const venvPython = path.join(serverPath, ".venv", "bin", "python");
+      try {
+        if (!await fs.pathExists(venvPython)) {
+          await runInstall("python3", ["-m", "venv", ".venv"], "Python venv");
+        }
+        await runInstall(venvPython, ["-m", "pip", "install", "-r", "requirements.txt"], "Python packages (requirements.txt)");
+      } catch (e: any) {
+        logMessage(`Venv install failed (${e.message}), trying system pip...`);
+        await runInstall("python3", ["-m", "pip", "install", "--break-system-packages", "-r", "requirements.txt"], "Python packages (requirements.txt)");
+      }
+    }
     let entry = "main.py";
     for (const testFile of ["main.py", "app.py", "bot.py", "index.py", "server.py"]) {
       if (await fs.pathExists(path.join(serverPath, testFile))) {
@@ -188,7 +219,9 @@ export const startLocalServer = async (id: string, serverData: any) => {
         break;
       }
     }
-    child = spawn("python3", ["-u", entry], {
+    const venvPython = path.join(serverPath, ".venv", "bin", "python");
+    const pythonBin = await fs.pathExists(venvPython) ? venvPython : "python3";
+    child = spawn(pythonBin, ["-u", entry], {
       cwd: serverPath,
       env: {
         ...process.env,

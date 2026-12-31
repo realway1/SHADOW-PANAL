@@ -98,6 +98,11 @@ if grep -q '^JWT_SECRET=change-this' .env; then
   echo "      JWT_SECRET generated and saved in .env"
 fi
 sed -i "s|^PORT=.*|PORT=$PANEL_PORT|" .env
+# Local runtime by default so bots actually run on hosts without Docker.
+grep -q '^DEFAULT_RUNTIME=' .env || echo 'DEFAULT_RUNTIME=local' >> .env
+grep -q '^ENABLE_DOCKER=' .env || echo 'ENABLE_DOCKER="false"' >> .env
+mkdir -p .data
+python3 -c "import json,os; p='.data/settings.json'; s=json.load(open(p)) if os.path.exists(p) else {}; s.setdefault('defaultRuntime','local'); json.dump(s,open(p,'w'),indent=2)" 2>/dev/null || true
 chmod 600 .env
 
 # Owner account: created interactively (username + password prompts).
