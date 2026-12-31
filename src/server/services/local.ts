@@ -209,6 +209,7 @@ export const startLocalServer = async (id: string, serverData: any) => {
         await runInstall(venvPython, ["-m", "pip", "install", "-r", "requirements.txt"], "Python packages (requirements.txt)");
       } catch (e: any) {
         logMessage(`Venv install failed (${e.message}), trying system pip...`);
+        await fs.remove(path.join(serverPath, ".venv")).catch(() => {});
         await runInstall("python3", ["-m", "pip", "install", "--break-system-packages", "-r", "requirements.txt"], "Python packages (requirements.txt)");
       }
     }
